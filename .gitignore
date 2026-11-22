@@ -1,6 +1,8 @@
 # Documentation set: local working files, not tracked (STATUS 2026-11-20, D-080)
 *.md
-docs/
+docs/*
+# The contract document is tracked (D-089)
+!docs/contract.md
 .claude/
 
 # Python and uv
