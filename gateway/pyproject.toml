@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "guichet-common",
     "uvicorn>=0.54.0",
+    "websockets>=17.4",
 ]
 
 [tool.uv.sources]

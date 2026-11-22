@@ -309,6 +309,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "guichet-common" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -318,6 +319,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "guichet-common", editable = "common" },
     { name = "uvicorn", specifier = ">=0.54.0" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
 
 [[package]]
