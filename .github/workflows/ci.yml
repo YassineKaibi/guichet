@@ -1,0 +1,25 @@
+# The gate of CLAUDE.md, in order, on every push (D-022, D-061).
+# GitHub-hosted runners provide Docker, so the integration tests run here too (R-20).
+name: ci
+
+on:
+  push:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - name: Install dependencies from uv.lock
+        run: uv sync --locked
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Type check
+        run: uv run mypy .
+      - name: Test
+        run: uv run pytest
