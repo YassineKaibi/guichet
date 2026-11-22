@@ -9,6 +9,10 @@ dependencies = [
     "guichet-common",
 ]
 
+[project.scripts]
+# The run command of the worker (D-092).
+guichet-worker = "guichet_worker.__main__:main"
+
 [tool.uv.sources]
 guichet-common = { workspace = true }
 
