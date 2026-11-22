@@ -7,6 +7,7 @@ or wrong. systemd restarts the worker after any exit other than 0 (WP-07).
 import asyncio
 import logging
 import os
+import signal
 import sys
 
 from guichet_worker.consumer import Worker
@@ -26,10 +27,19 @@ def main() -> None:
         logger.error("cannot start: %s", error)
         raise SystemExit(2) from None
     try:
-        asyncio.run(Worker(settings).run())
+        asyncio.run(_serve(settings))
     except Exception:
         logger.exception("worker stopped by a fault")
         raise SystemExit(1) from None
+
+
+async def _serve(settings: Settings) -> None:
+    worker = Worker(settings)
+    loop = asyncio.get_running_loop()
+    # systemd stops a unit with SIGTERM; Ctrl-C in a terminal sends SIGINT.
+    for signal_number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signal_number, worker.stop)
+    await worker.run()
 
 
 if __name__ == "__main__":

@@ -82,6 +82,10 @@ async def connect_broker(url: str) -> aio_pika.abc.AbstractRobustConnection:
     return connection
 
 
+class _Stopping(Exception):
+    """A stop was requested while the worker waited for PostgreSQL."""
+
+
 class Worker:
     """One worker process: active or standby, as the broker decides."""
 
@@ -97,7 +101,13 @@ class Worker:
         """Set once the worker is registered as a consumer of the purchase queue."""
 
     def stop(self) -> None:
-        """Ask the worker to stop. ``run`` then returns."""
+        """Ask the worker to stop (``SIGTERM``). ``run`` then returns.
+
+        The worker stops taking purchases, finishes and acknowledges the one in
+        hand, closes both connections and returns. A purchase waiting for an
+        unreachable PostgreSQL is left unacknowledged, so the broker gives it to
+        the standby.
+        """
         self._stop.set()
 
     async def run(self) -> None:
@@ -109,7 +119,11 @@ class Worker:
                 TX_DELAY_SECONDS,
                 self._settings.tx_delay_seconds,
             )
-        self._database = await self._connect_database()
+        try:
+            self._database = await self._connect_database()
+        except _Stopping:
+            logger.info("worker stopped before connecting to the database")
+            return
         connection = await connect_broker(self._settings.amqp_url)
         try:
             # Publisher confirms tell the worker when an outcome found no
@@ -121,20 +135,25 @@ class Worker:
                 durable=PURCHASE_QUEUE_DURABLE,
                 arguments=purchase_queue_arguments(),
             )
-            await queue.consume(self._deliveries.put, no_ack=False)
+            consumer_tag = await queue.consume(self._deliveries.put, no_ack=False)
             logger.info(
                 "consuming %s with prefetch %d, active or standby as the broker decides",
                 PURCHASE_QUEUE,
                 PREFETCH_COUNT,
             )
             self.consuming.set()
-            await self._process_until_stopped()
+            await self._process_until_stopped(connection, queue, consumer_tag)
         finally:
             await connection.close()
             await self._close_database()
         logger.info("worker stopped")
 
-    async def _process_until_stopped(self) -> None:
+    async def _process_until_stopped(
+        self,
+        connection: aio_pika.abc.AbstractRobustConnection,
+        queue: aio_pika.abc.AbstractQueue,
+        consumer_tag: str,
+    ) -> None:
         processor = asyncio.create_task(self._process_deliveries())
         stopping = asyncio.create_task(self._stop.wait())
         try:
@@ -143,6 +162,24 @@ class Worker:
             )
             if processor.done():
                 processor.result()  # Raises the fault that ended processing.
+                return
+            logger.info("stop requested: no new purchase is taken")
+            # While the broker is unreachable no delivery can arrive, and a
+            # cancel would wait for the reconnection.
+            if connection.connected.is_set():
+                try:
+                    await queue.cancel(consumer_tag)
+                except _BROKER_GONE as error:
+                    logger.warning("broker connection lost while stopping: %r", error)
+            # Finish the purchase in hand, and one the broker sent before the
+            # cancel took effect.
+            finishing = asyncio.create_task(self._deliveries.join())
+            await asyncio.wait(
+                {processor, finishing}, return_when=asyncio.FIRST_COMPLETED
+            )
+            finishing.cancel()
+            if processor.done():
+                processor.result()
         finally:
             processor.cancel()
             stopping.cancel()
@@ -171,7 +208,16 @@ class Worker:
         )
         await self._notify("received", order_id)
 
-        decision = await self._decide(order_id)
+        try:
+            decision = await self._decide(order_id)
+        except _Stopping:
+            logger.warning(
+                "stopping while the database is unreachable, the purchase is "
+                "left unacknowledged for the standby: order_id=%s correlation_id=%s",
+                order_id,
+                correlation_id,
+            )
+            return
         if decision.stored:
             logger.info(
                 "order already decided, stored result kept: order_id=%s result=%s",
@@ -321,7 +367,7 @@ class Worker:
                 )
                 self._database.terminate()
                 self._database = None
-                await asyncio.sleep(DATABASE_RETRY_SECONDS)
+                await self._pause_before_retry()
 
     async def _connect_database(self) -> asyncpg.Connection:
         while True:
@@ -333,10 +379,18 @@ class Worker:
                     DATABASE_RETRY_SECONDS,
                     error,
                 )
-                await asyncio.sleep(DATABASE_RETRY_SECONDS)
+                await self._pause_before_retry()
             else:
                 logger.info("connected to the database")
                 return connection
+
+    async def _pause_before_retry(self) -> None:
+        """Wait 1 s before the next attempt. Raises ``_Stopping`` on a stop."""
+        try:
+            await asyncio.wait_for(self._stop.wait(), DATABASE_RETRY_SECONDS)
+        except TimeoutError:
+            return
+        raise _Stopping
 
     async def _close_database(self) -> None:
         if self._database is not None and not self._database.is_closed():
