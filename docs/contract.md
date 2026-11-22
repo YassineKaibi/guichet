@@ -180,7 +180,7 @@ Workers consume the purchase queue with a prefetch of 1 and manual acknowledgeme
 
 | Column | Type | Constraint |
 |---|---|---|
-| `total` | integer | not null, at least 0 |
+| `total` | integer | not null, at least 0 (follows from the constraint on `remaining`) |
 | `remaining` | integer | not null, between 0 and `total` (INV-1) |
 
 The table holds at most one row (unique index `stock_one_row`). `reset.sql` writes it.

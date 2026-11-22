@@ -5,8 +5,8 @@
 CREATE TABLE IF NOT EXISTS stock (
     total     integer NOT NULL,
     remaining integer NOT NULL,
-    CONSTRAINT stock_total_not_negative CHECK (total >= 0),
     -- Last line of defence for INV-1: no transaction can commit a negative stock.
+    -- It also keeps total at 0 or more.
     CONSTRAINT stock_remaining_in_range CHECK (remaining BETWEEN 0 AND total)
 );
 
