@@ -1,0 +1,51 @@
+[project]
+name = "guichet"
+version = "0.1.0"
+description = "Concert ticket office that survives a rush: workspace root"
+requires-python = "==3.13.*"
+dependencies = [
+    "guichet-common",
+    "guichet-gateway",
+    "guichet-simulator",
+    "guichet-worker",
+]
+
+[tool.uv.workspace]
+members = ["common", "gateway", "worker", "simulator"]
+
+[tool.uv.sources]
+guichet-common = { workspace = true }
+guichet-gateway = { workspace = true }
+guichet-simulator = { workspace = true }
+guichet-worker = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.32.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+    "testcontainers[postgres,rabbitmq]>=4.15.0",
+    "types-docker>=7.2.0.20261122",
+]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = ["common/src", "gateway/src", "worker/src", "simulator/src"]
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+testpaths = ["common/tests", "gateway/tests", "worker/tests", "simulator/tests"]
+addopts = ["--import-mode=importlib", "--strict-markers"]
+markers = [
+    "integration: needs a container runtime, starts RabbitMQ and PostgreSQL with Testcontainers",
+]
+asyncio_default_fixture_loop_scope = "function"

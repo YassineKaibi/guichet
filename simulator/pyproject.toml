@@ -1,0 +1,17 @@
+[project]
+name = "guichet-simulator"
+version = "0.1.0"
+description = "Load simulator and verifier of the sale totals"
+requires-python = "==3.13.*"
+dependencies = [
+    "asyncpg>=0.32.0",
+    "guichet-common",
+    "websockets>=17.4",
+]
+
+[tool.uv.sources]
+guichet-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
