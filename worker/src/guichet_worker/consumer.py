@@ -27,6 +27,7 @@ from uuid import UUID
 
 import aio_pika
 import aio_pika.abc
+import aiormq.abc
 import aiormq.exceptions
 import asyncpg
 from guichet_common.messages import (
@@ -41,6 +42,7 @@ from guichet_common.queues import (
     PURCHASE_QUEUE_DURABLE,
     purchase_queue_arguments,
 )
+from pydantic import ValidationError
 
 from guichet_worker.settings import TX_DELAY_SECONDS, Settings
 from guichet_worker.transaction import Decision, decide
@@ -110,7 +112,9 @@ class Worker:
         self._database = await self._connect_database()
         connection = await connect_broker(self._settings.amqp_url)
         try:
-            channel = await connection.channel(publisher_confirms=False)
+            # Publisher confirms tell the worker when an outcome found no
+            # reply queue (D-098).
+            channel = await connection.channel(publisher_confirms=True)
             await channel.set_qos(prefetch_count=PREFETCH_COUNT)
             queue = await channel.declare_queue(
                 PURCHASE_QUEUE,
@@ -152,7 +156,11 @@ class Worker:
                 self._deliveries.task_done()
 
     async def _handle(self, message: aio_pika.abc.AbstractIncomingMessage) -> None:
-        purchase = PurchaseMessage.model_validate_json(message.body)
+        try:
+            purchase = PurchaseMessage.model_validate_json(message.body)
+        except ValidationError as error:
+            await self._reject_malformed(message, error)
+            return
         order_id = purchase.order_id
         correlation_id = message.correlation_id
         logger.info(
@@ -198,6 +206,31 @@ class Worker:
         )
         await self._notify("acknowledged", order_id)
 
+    async def _reject_malformed(
+        self, message: aio_pika.abc.AbstractIncomingMessage, error: ValidationError
+    ) -> None:
+        """Drop a message that can never be processed, so it does not block the queue.
+
+        Rejected without requeue, with no dead-letter queue (D-056).
+        """
+        logger.error(
+            "malformed purchase message rejected without requeue: "
+            "message_id=%s correlation_id=%s body=%r errors=%s",
+            message.message_id,
+            message.correlation_id,
+            message.body[:200],
+            "; ".join(detail["msg"] for detail in error.errors()),
+        )
+        try:
+            await message.reject(requeue=False)
+        except _BROKER_GONE as gone:
+            logger.warning(
+                "broker connection lost before the malformed message was "
+                "rejected, it will be redelivered: correlation_id=%s error=%r",
+                message.correlation_id,
+                gone,
+            )
+
     async def _publish_outcome(
         self,
         message: aio_pika.abc.AbstractIncomingMessage,
@@ -220,15 +253,40 @@ class Worker:
             # A lost outcome is recovered by the status query (D-010, D-054).
             delivery_mode=aio_pika.DeliveryMode.NOT_PERSISTENT,
         )
-        # Published on the channel the purchase came from, with no confirm
-        # (D-094). If that channel is gone this fails at once, instead of
-        # waiting for a reconnection; the redelivery publishes it again.
-        await message.channel.basic_publish(
-            outcome.body,
-            routing_key=message.reply_to,
-            properties=outcome.properties,
-            mandatory=True,
-        )
+        # Published on the channel the purchase came from. If that channel is
+        # gone this fails at once, instead of waiting for a reconnection; the
+        # redelivery publishes it again. Mandatory, and confirmed: RabbitMQ
+        # returns an outcome whose reply queue is gone (D-094, D-098).
+        try:
+            confirmation = await message.channel.basic_publish(
+                outcome.body,
+                routing_key=message.reply_to,
+                properties=outcome.properties,
+                mandatory=True,
+            )
+        except aiormq.exceptions.DeliveryError as error:
+            # The broker refused the outcome but the channel is alive. The
+            # purchase is still acknowledged, or it would block the queue.
+            logger.warning(
+                "outcome refused by the broker: order_id=%s correlation_id=%s "
+                "reply_to=%s error=%r",
+                order_id,
+                message.correlation_id,
+                message.reply_to,
+                error,
+            )
+            return
+        if isinstance(confirmation, aiormq.abc.DeliveredMessage):
+            # Its gateway is gone. The outcome is in the database, and the
+            # client reads it with a status query after reconnecting (D-010).
+            logger.warning(
+                "outcome returned, reply queue %s does not exist: "
+                "order_id=%s correlation_id=%s",
+                message.reply_to,
+                order_id,
+                message.correlation_id,
+            )
+            return
         logger.info(
             "outcome published: order_id=%s correlation_id=%s reply_to=%s result=%s",
             order_id,
