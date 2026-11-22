@@ -9,7 +9,9 @@ At start the gateway opens its read-only database pool and its broker
 connection. If either cannot be reached, or a setting is missing, the startup
 fails and uvicorn exits with a non-zero code, so systemd restarts it (D-103).
 
-WebSocket ``/ws`` (docs/contract.md):
+Endpoints (D-100): ``GET /`` the page (D-105), ``GET /stock`` the stock kept by
+the ticker (D-101), 503 before its first read (D-103), and the WebSocket
+``/ws`` (docs/contract.md):
 
 - ``purchase``: publish, wait for the broker's confirm, then ``queued``
   (INV-5); without a confirm, ``error`` ``publish_failed``.
@@ -28,15 +30,18 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from importlib.resources import files
 from uuid import UUID
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
+from fastapi.responses import HTMLResponse
 from guichet_common.messages import (
     ErrorReply,
     OutcomeMessage,
     PurchaseRequest,
     QueuedReply,
     StatusReply,
+    StockReply,
     parse_client_message,
 )
 from pydantic import ValidationError
@@ -51,6 +56,9 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 """Format of every log line, written to standard output (D-031, D-097)."""
 
 logger = logging.getLogger("guichet_gateway")
+
+NO_STORE = {"Cache-Control": "no-store"}
+"""The stock changes every second: no cache may keep it."""
 
 
 @dataclass
@@ -208,6 +216,8 @@ def create_app(
             try:
                 gateway = Gateway(settings, database, broker, routes, ticker)
                 app.state.gateway = gateway
+                # The stock is read once before the first request is served.
+                await ticker.tick()
                 ticking = asyncio.create_task(ticker.run())
                 logger.info(
                     "gateway %s ready, reply queue %s",
@@ -227,6 +237,31 @@ def create_app(
         logger.info("gateway %s stopped", settings.gateway_name)
 
     app = FastAPI(title="guichet gateway", lifespan=lifespan)
+    page = (
+        files("guichet_gateway")
+        .joinpath("static/index.html")
+        .read_text(encoding="utf-8")
+    )
+
+    @app.get("/", response_class=HTMLResponse)
+    async def page_endpoint() -> HTMLResponse:
+        return HTMLResponse(page)
+
+    @app.get("/stock")
+    async def stock_endpoint(request: Request) -> Response:
+        gateway: Gateway = request.app.state.gateway
+        stock = gateway.ticker.stock
+        if stock is None:
+            return Response(
+                "the stock has not been read yet\n",
+                status_code=503,
+                media_type="text/plain",
+                headers=NO_STORE,
+            )
+        reply = StockReply(total=stock.total, remaining=stock.remaining)
+        return Response(
+            reply.to_json(), media_type="application/json", headers=NO_STORE
+        )
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:

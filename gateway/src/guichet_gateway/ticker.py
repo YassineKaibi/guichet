@@ -34,15 +34,15 @@ class Ticker:
         self._database_ok = True
 
     async def run(self) -> None:
-        """Tick until cancelled."""
+        """Tick once per second until cancelled. The first tick is the caller's."""
         while True:
+            await asyncio.sleep(TICK_SECONDS)
             try:
                 await self.tick()
             except Exception:
                 # The watch must keep running for every waiting client: a
                 # failed tick is logged with its trace and tried again.
                 logger.exception("tick failed, next one in %s s", TICK_SECONDS)
-            await asyncio.sleep(TICK_SECONDS)
 
     async def tick(self) -> None:
         try:

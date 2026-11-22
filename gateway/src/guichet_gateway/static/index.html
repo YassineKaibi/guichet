@@ -1,0 +1,179 @@
+<!doctype html>
+<!--
+  The page of the gateway (D-067, D-105): the remaining stock and a "buy"
+  button. One self-contained file, no external resource. Visible text in
+  French (D-048); code and comments in English.
+
+  - The stock is read from GET /stock every 2 s (D-101).
+  - A purchase follows the client side of docs/contract.md on /ws. Its order
+    id is kept in browser storage: after a reload or a reconnection the page
+    sends "status" for it (D-010, D-067).
+  - When the socket closes, the page reconnects after 1 s. There is no timeout
+    while waiting for an outcome (D-105).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>guichet</title>
+<style>
+  :root { color-scheme: light dark; --accent: #b3261e; --ok: #1b7f3b; --muted: #6b6b6b; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: Canvas; color: CanvasText;
+  }
+  main { width: min(26rem, 92vw); text-align: center; padding: 2rem 0; }
+  h1 { margin: 0; font-size: 1rem; letter-spacing: .3em; text-transform: uppercase; color: var(--muted); }
+  .count { font-size: 6rem; font-weight: 700; line-height: 1; margin: 1.5rem 0 .25rem; font-variant-numeric: tabular-nums; }
+  .count-label { color: var(--muted); margin: 0 0 2rem; }
+  button {
+    width: 100%; padding: 1rem; font-size: 1.15rem; font-weight: 600;
+    border: 0; border-radius: .6rem; background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  .message { min-height: 3rem; margin: 1.25rem 0 0; font-size: 1.05rem; }
+  .message.confirmed { color: var(--ok); font-weight: 600; }
+  .message.rejected { color: var(--accent); font-weight: 600; }
+  .link { margin-top: 2rem; font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>guichet</h1>
+  <p class="count" id="remaining">…</p>
+  <p class="count-label" id="total">billets restants</p>
+  <button id="buy" type="button" disabled>Acheter un billet</button>
+  <p class="message" id="message" role="status" aria-live="polite"></p>
+  <p class="link" id="link">Connexion…</p>
+</main>
+<script>
+"use strict";
+
+const STORAGE_KEY = "guichet.order_id";
+const STOCK_PERIOD_MS = 2000;   // D-101
+const RECONNECT_DELAY_MS = 1000; // D-105
+
+const remainingView = document.getElementById("remaining");
+const totalView = document.getElementById("total");
+const button = document.getElementById("buy");
+const messageView = document.getElementById("message");
+const linkView = document.getElementById("link");
+
+let socket = null;
+let orderId = localStorage.getItem(STORAGE_KEY);
+let retrySameOrder = false;
+
+function newOrderId() {
+  // randomUUID needs a secure context; plain HTTP to a gateway is not one.
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function say(text, kind = "") {
+  messageView.textContent = text;
+  messageView.className = "message " + kind;
+}
+
+function refreshButton() {
+  const open = socket !== null && socket.readyState === WebSocket.OPEN;
+  button.disabled = !open || (orderId !== null && !retrySameOrder);
+  button.textContent = retrySameOrder ? "Réessayer" : "Acheter un billet";
+}
+
+function send(message) {
+  socket.send(JSON.stringify(message));
+}
+
+function finish(result) {
+  localStorage.removeItem(STORAGE_KEY);
+  orderId = null;
+  retrySameOrder = false;
+  if (result === "confirmed") {
+    say("Billet confirmé. Bon concert !", "confirmed");
+  } else {
+    say("Plus aucun billet disponible.", "rejected");
+  }
+  refreshButton();
+  readStock();
+}
+
+function handle(message) {
+  if (message.order_id !== undefined && message.order_id !== orderId) return;
+  switch (message.type) {
+    case "queued":
+      say("Demande enregistrée, en attente de votre tour…");
+      break;
+    case "outcome":
+      finish(message.result);
+      break;
+    case "status":
+      if (message.state === "pending") {
+        say("Demande en cours, en attente du résultat…");
+      } else {
+        finish(message.state);
+      }
+      break;
+    case "error":
+      if (message.code === "publish_failed") {
+        // The order was not queued: it may be sent again with the same id
+        // (D-007). It leaves storage, so a reload does not wait for it.
+        localStorage.removeItem(STORAGE_KEY);
+        retrySameOrder = true;
+        say("La demande n'a pas pu être enregistrée. Réessayez.", "rejected");
+      } else {
+        say("Demande refusée par le guichet.", "rejected");
+      }
+      refreshButton();
+      break;
+  }
+}
+
+function connect() {
+  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
+  socket = new WebSocket(scheme + location.host + "/ws");
+  socket.addEventListener("open", () => {
+    linkView.textContent = "Connecté";
+    if (orderId !== null && !retrySameOrder) send({ type: "status", order_id: orderId });
+    refreshButton();
+  });
+  socket.addEventListener("message", (event) => handle(JSON.parse(event.data)));
+  socket.addEventListener("close", () => {
+    linkView.textContent = "Connexion perdue, reconnexion…";
+    refreshButton();
+    setTimeout(connect, RECONNECT_DELAY_MS);
+  });
+}
+
+button.addEventListener("click", () => {
+  if (!retrySameOrder) orderId = newOrderId();
+  localStorage.setItem(STORAGE_KEY, orderId);
+  retrySameOrder = false;
+  say("Envoi de la demande…");
+  send({ type: "purchase", order_id: orderId });
+  refreshButton();
+});
+
+async function readStock() {
+  try {
+    const answer = await fetch("/stock", { cache: "no-store" });
+    if (!answer.ok) throw new Error(String(answer.status));
+    const stock = await answer.json();
+    remainingView.textContent = stock.remaining;
+    totalView.textContent = `billets restants sur ${stock.total}`;
+  } catch {
+    remainingView.textContent = "…";
+  }
+}
+
+readStock();
+setInterval(readStock, STOCK_PERIOD_MS);
+connect();
+</script>
+</body>
+</html>
