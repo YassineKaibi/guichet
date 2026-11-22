@@ -1,2 +1,17 @@
+# Documentation set: local working files, not tracked (STATUS 2026-11-20, D-080)
 *.md
 docs/
+.claude/
+
+# Python and uv
+.venv/
+__pycache__/
+*.py[cod]
+dist/
+build/
+*.egg-info/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
