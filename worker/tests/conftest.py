@@ -18,7 +18,12 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from guichet_common.messages import CONTENT_TYPE, PurchaseMessage
-from guichet_common.queues import PURCHASE_QUEUE, REPLY_QUEUE_EXCLUSIVE
+from guichet_common.queues import (
+    PURCHASE_QUEUE,
+    PURCHASE_QUEUE_DURABLE,
+    REPLY_QUEUE_EXCLUSIVE,
+    purchase_queue_arguments,
+)
 from guichet_common.sql import schema_sql
 from guichet_worker.consumer import Event, Observer, Worker
 from guichet_worker.settings import Settings
@@ -126,6 +131,14 @@ class Broker:
             reply_to=reply_to,
         )
         await self.channel.default_exchange.publish(message, routing_key=PURCHASE_QUEUE)
+
+    async def declare_purchase_queue(self) -> None:
+        """Declare the queue as every process does, so a publish is not dropped."""
+        await self.channel.declare_queue(
+            PURCHASE_QUEUE,
+            durable=PURCHASE_QUEUE_DURABLE,
+            arguments=purchase_queue_arguments(),
+        )
 
     async def ready_count(self) -> int:
         """Messages in the purchase queue that no worker holds."""
