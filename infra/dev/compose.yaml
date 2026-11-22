@@ -1,0 +1,35 @@
+# Development RabbitMQ and PostgreSQL for the developer machine (D-037, D-061).
+# Never used on the VMs: services there are Debian packages under systemd (INV-10).
+# Start: docker compose -f infra/dev/compose.yaml up -d
+name: guichet-dev
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.0.5-management # D-051
+    environment:
+      # Dummy values that protect nothing (D-053, D-083).
+      RABBITMQ_DEFAULT_USER: guichet
+      RABBITMQ_DEFAULT_PASS: guichet
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  postgres:
+    image: postgres:17 # D-082
+    environment:
+      # Dummy values that protect nothing (D-053, D-083).
+      POSTGRES_USER: guichet
+      POSTGRES_PASSWORD: guichet
+      POSTGRES_DB: guichet
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "guichet", "-d", "guichet"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
