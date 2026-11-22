@@ -6,8 +6,8 @@ Main loop (PLAN-03):
    with the reconnecting connection of aio-pika (D-093).
 2. Set the prefetch to 1, declare the purchase queue with the arguments from
    ``guichet_common.queues``, consume it with manual acknowledgement (INV-4).
-3. For each purchase message: run the transaction, commit, then acknowledge
-   (INV-3, D-056).
+3. For each purchase message: run the transaction, commit, publish the outcome
+   to ``reply_to``, then acknowledge (INV-3, D-009, D-056).
 
 Both workers run the same code. The queue has single active consumer, so the
 broker delivers to one of them; the other waits as standby and needs no
@@ -29,7 +29,12 @@ import aio_pika
 import aio_pika.abc
 import aiormq.exceptions
 import asyncpg
-from guichet_common.messages import PurchaseMessage
+from guichet_common.messages import (
+    CONTENT_TYPE,
+    OutcomeMessage,
+    PurchaseMessage,
+    Result,
+)
 from guichet_common.queues import (
     PREFETCH_COUNT,
     PURCHASE_QUEUE,
@@ -172,10 +177,12 @@ class Worker:
         await self._notify("committed", order_id)
 
         try:
+            await self._publish_outcome(message, order_id, decision.result)
             await message.ack()
         except _BROKER_GONE as error:
             # The commit holds. The broker redelivers the message, and the
-            # transaction then finds the stored result (zombie case, D-093).
+            # transaction then finds the stored result, which is published
+            # again (zombie case, D-056, D-093).
             logger.warning(
                 "broker connection lost after the commit, the message will be "
                 "redelivered: order_id=%s correlation_id=%s error=%r",
@@ -190,6 +197,46 @@ class Worker:
             correlation_id,
         )
         await self._notify("acknowledged", order_id)
+
+    async def _publish_outcome(
+        self,
+        message: aio_pika.abc.AbstractIncomingMessage,
+        order_id: UUID,
+        result: Result,
+    ) -> None:
+        """Send the outcome to the gateway that published the purchase (D-009)."""
+        if not message.reply_to:
+            logger.warning(
+                "purchase without reply_to, outcome not published: "
+                "order_id=%s correlation_id=%s",
+                order_id,
+                message.correlation_id,
+            )
+            return
+        outcome = aio_pika.Message(
+            body=OutcomeMessage(order_id=order_id, result=result).to_json().encode(),
+            content_type=CONTENT_TYPE,
+            correlation_id=message.correlation_id,
+            # A lost outcome is recovered by the status query (D-010, D-054).
+            delivery_mode=aio_pika.DeliveryMode.NOT_PERSISTENT,
+        )
+        # Published on the channel the purchase came from, with no confirm
+        # (D-094). If that channel is gone this fails at once, instead of
+        # waiting for a reconnection; the redelivery publishes it again.
+        await message.channel.basic_publish(
+            outcome.body,
+            routing_key=message.reply_to,
+            properties=outcome.properties,
+            mandatory=True,
+        )
+        logger.info(
+            "outcome published: order_id=%s correlation_id=%s reply_to=%s result=%s",
+            order_id,
+            message.correlation_id,
+            message.reply_to,
+            result,
+        )
+        await self._notify("published", order_id)
 
     async def _decide(self, order_id: UUID) -> Decision:
         """Run the transaction, retrying every 1 s while PostgreSQL is unreachable.

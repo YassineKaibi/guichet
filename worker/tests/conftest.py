@@ -140,6 +140,17 @@ class Broker:
         assert count is not None
         return count
 
+    async def next_message(
+        self, queue: aio_pika.abc.AbstractQueue, timeout: float = 15.0
+    ) -> aio_pika.abc.AbstractIncomingMessage:
+        """The next message of ``queue``, acknowledged on receipt."""
+        async with asyncio.timeout(timeout):
+            while True:
+                message = await queue.get(no_ack=True, fail=False)
+                if message is not None:
+                    return message
+                await asyncio.sleep(0.02)
+
     async def reply_queue(self, name: str) -> aio_pika.abc.AbstractQueue:
         """An exclusive reply queue, as a gateway declares it (D-055)."""
         return await self.channel.declare_queue(name, exclusive=REPLY_QUEUE_EXCLUSIVE)
