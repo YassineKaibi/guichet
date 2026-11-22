@@ -1,0 +1,19 @@
+[project]
+name = "guichet-gateway"
+version = "0.1.0"
+description = "FastAPI gateway: WebSocket endpoint, publish with confirm, reply routing"
+requires-python = "==3.13.*"
+dependencies = [
+    "aio-pika>=10.2.3",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.165.0",
+    "guichet-common",
+    "uvicorn>=0.54.0",
+]
+
+[tool.uv.sources]
+guichet-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"

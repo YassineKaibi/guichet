@@ -1,0 +1,30 @@
+[project]
+name = "guichet"
+version = "0.1.0"
+description = "Concert ticket office that survives a rush: workspace root"
+requires-python = "==3.13.*"
+dependencies = [
+    "guichet-common",
+    "guichet-gateway",
+    "guichet-simulator",
+    "guichet-worker",
+]
+
+[tool.uv.workspace]
+members = ["common", "gateway", "worker", "simulator"]
+
+[tool.uv.sources]
+guichet-common = { workspace = true }
+guichet-gateway = { workspace = true }
+guichet-simulator = { workspace = true }
+guichet-worker = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "asyncpg-stubs>=0.32.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+    "testcontainers[postgres,rabbitmq]>=4.15.0",
+]
