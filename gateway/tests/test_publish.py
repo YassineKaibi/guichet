@@ -48,7 +48,7 @@ async def test_purchase_message_has_the_contract_properties(
     await client.purchase(order_id)
     assert (await client.receive())["type"] == "queued"
 
-    message = await broker.take_purchase()
+    (message,) = await broker.take_purchases()
     assert message.body == f'{{"order_id":"{order_id}"}}'.encode()
     assert message.delivery_mode == aio_pika.DeliveryMode.PERSISTENT
     assert message.content_type == "application/json"

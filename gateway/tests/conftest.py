@@ -147,19 +147,21 @@ class Broker:
     async def delete_purchase_queue(self) -> None:
         await self.channel.queue_delete(PURCHASE_QUEUE)
 
-    async def take_purchase(
-        self, timeout: float = 15.0
-    ) -> aio_pika.abc.AbstractIncomingMessage:
-        """The next purchase message, taken by a consumer of the test.
+    async def take_purchases(
+        self, count: int = 1, timeout: float = 15.0
+    ) -> list[aio_pika.abc.AbstractIncomingMessage]:
+        """The next ``count`` purchase messages, taken by one consumer of the test.
 
         RabbitMQ refuses ``basic.get`` on a quorum queue with single active
-        consumer, so the test consumes it like a worker would.
+        consumer, so the test consumes it like a worker would. One consumer
+        takes them all: the broker may push several at once.
         """
         queue = await self.channel.declare_queue(PURCHASE_QUEUE, passive=True)
         box: asyncio.Queue[aio_pika.abc.AbstractIncomingMessage] = asyncio.Queue()
         tag = await queue.consume(box.put, no_ack=True)
         try:
-            return await asyncio.wait_for(box.get(), timeout)
+            async with asyncio.timeout(timeout):
+                return [await box.get() for _ in range(count)]
         finally:
             await queue.cancel(tag)
 
