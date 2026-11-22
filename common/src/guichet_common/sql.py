@@ -10,3 +10,8 @@ def _read(name: str) -> str:
 def schema_sql() -> str:
     """Text of ``schema.sql``, which creates the ``stock`` and ``orders`` tables."""
     return _read("schema.sql")
+
+
+def reset_sql() -> str:
+    """Text of ``reset.sql``, run with ``psql -v stock=N`` to reset a sale."""
+    return _read("reset.sql")
