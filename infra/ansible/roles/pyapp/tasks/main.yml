@@ -1,0 +1,71 @@
+# One application in a virtual environment, under its own system account
+# (D-024, D-030, D-070, D-123, D-128). pyapp_name is gateway or worker.
+
+- name: Install the virtual environment support of Python 3.13
+  ansible.builtin.apt:
+    name: python3-venv
+    state: present
+
+- name: Create the system account guichet-{{ pyapp_name }}
+  ansible.builtin.user:
+    name: guichet-{{ pyapp_name }}
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+
+- name: Create the folder of the wheels
+  ansible.builtin.file:
+    path: /opt/guichet/dist
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the locked requirements
+  ansible.builtin.copy:
+    src: "{{ guichet_dist_dir }}/{{ pyapp_name }}-requirements.txt"
+    dest: /opt/guichet/dist/{{ pyapp_name }}-requirements.txt
+    owner: root
+    group: root
+    mode: "0644"
+  register: guichet_requirements_copy
+
+- name: Copy the wheels of guichet_common and guichet_{{ pyapp_name }}
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /opt/guichet/dist/
+    owner: root
+    group: root
+    mode: "0644"
+  loop: >-
+    {{ query('ansible.builtin.fileglob', guichet_dist_dir ~ '/guichet_common-*.whl')
+       + query('ansible.builtin.fileglob', guichet_dist_dir ~ '/guichet_' ~ pyapp_name ~ '-*.whl') }}
+  loop_control:
+    label: "{{ item | basename }}"
+  register: guichet_wheel_copies
+
+- name: Create the virtual environment with the system Python
+  ansible.builtin.command:
+    cmd: python3 -m venv /opt/guichet/venv
+    creates: /opt/guichet/venv/bin/python
+
+- name: Install the locked requirements (hashes checked)
+  ansible.builtin.command:
+    cmd: >-
+      /opt/guichet/venv/bin/pip install --no-input --disable-pip-version-check
+      --require-hashes -r /opt/guichet/dist/{{ pyapp_name }}-requirements.txt
+  when: guichet_requirements_copy.changed
+  changed_when: true
+  notify: Restart the service
+
+# The version stays 0.1.0 (Q-46): without --force-reinstall pip would keep
+# the old code.
+- name: Install the guichet wheels
+  ansible.builtin.command:
+    cmd: >-
+      /opt/guichet/venv/bin/pip install --no-input --disable-pip-version-check
+      --no-deps --force-reinstall {{ guichet_wheel_copies.results | map(attribute='dest') | join(' ') }}
+  when: guichet_wheel_copies.changed or guichet_requirements_copy.changed
+  changed_when: true
+  notify: Restart the service

@@ -1,0 +1,37 @@
+# The worker as a systemd unit (D-024, D-129). The install comes from the
+# dependency pyapp (meta/main.yml), which also holds the restart handler.
+
+- name: Create the folder of the environment files
+  ansible.builtin.file:
+    path: /etc/guichet
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Read by systemd as root before it drops privileges (D-123): the passwords
+# are not in the unit and not readable by any other account.
+- name: Write the environment file
+  ansible.builtin.template:
+    src: "worker.env.j2"
+    dest: /etc/guichet/worker.env
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart the service
+
+- name: Write the unit
+  ansible.builtin.template:
+    src: guichet-worker.service.j2
+    dest: /etc/systemd/system/guichet-worker.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the service
+
+- name: Start the service at boot
+  ansible.builtin.systemd_service:
+    name: guichet-worker
+    enabled: true
+    state: started
+    daemon_reload: true

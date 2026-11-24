@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+# The gateway of {{ inventory_hostname }}: exactly one uvicorn process (INV-6,
+# D-099), pings of D-058, reply queue replies.{{ inventory_hostname }} (D-104).
+[Unit]
+Description=guichet gateway (FastAPI, one uvicorn process)
+Wants=network-online.target
+After=network-online.target
+# Keep restarting after a cold boot until the broker and the database answer (D-129).
+StartLimitIntervalSec=0
+
+[Service]
+User=guichet-gateway
+Group=guichet-gateway
+EnvironmentFile=/etc/guichet/gateway.env
+ExecStart=/opt/guichet/venv/bin/uvicorn guichet_gateway.app:app --host {{ guichet_addresses[inventory_hostname] }} --port 8000 --workers 1 --ws-ping-interval 20 --ws-ping-timeout 20
+Restart=on-failure
+RestartSec=2
+# One gateway can hold all 5,000 clients if the other is down (D-060).
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

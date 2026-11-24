@@ -22,3 +22,22 @@
   become: true
   roles:
     - database
+
+- name: Build the wheels on the shared PC (D-070, D-128)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - wheels
+
+- name: Gateways on app1 and app2
+  hosts: app1:app2
+  become: true
+  roles:
+    - gateway
+
+- name: Workers on worker1 and worker2
+  hosts: worker1:worker2
+  become: true
+  roles:
+    - worker

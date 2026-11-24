@@ -1,0 +1,4 @@
+dependencies:
+  - role: pyapp
+    vars:
+      pyapp_name: worker

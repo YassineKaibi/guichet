@@ -1,0 +1,18 @@
+# Build the code to deploy, on the shared PC (D-070, D-128). uv_build wheels
+# are byte-identical across builds, so the copies on the VMs change only when
+# the code changes.
+
+- name: Build the wheels of the workspace into dist/
+  ansible.builtin.command:
+    cmd: uv build --all-packages --wheel --quiet -o dist
+    chdir: "{{ guichet_repo_root }}"
+  changed_when: false
+
+- name: Export the locked requirements of each application, with hashes
+  ansible.builtin.command:
+    cmd: >-
+      uv export --package guichet-{{ item }} --no-dev --no-emit-workspace
+      --frozen --quiet -o dist/{{ item }}-requirements.txt
+    chdir: "{{ guichet_repo_root }}"
+  loop: [gateway, worker]
+  changed_when: false
