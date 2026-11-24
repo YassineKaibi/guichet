@@ -1,0 +1,13 @@
+# Nginx on proxy (D-133). Starting values of D-040; a change is a decision.
+guichet_nginx_rate: 10r/s
+guichet_nginx_burst: 20
+guichet_nginx_ws_connections: 50
+guichet_nginx_ws_timeout: 120s
+guichet_nginx_worker_connections: 16384
+guichet_nginx_nofile: 32768
+
+# Self-signed certificate of the local environment (D-052, D-132).
+guichet_cert_dir: /etc/ssl/guichet
+guichet_cert: "{{ guichet_cert_dir }}/proxy.crt"
+guichet_cert_key: /etc/ssl/private/guichet-proxy.key
+guichet_cert_days: 365

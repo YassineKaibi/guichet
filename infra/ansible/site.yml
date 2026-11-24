@@ -41,3 +41,15 @@
   become: true
   roles:
     - worker
+
+- name: Connection tracking for the rush on proxy, app1 and app2 (D-133)
+  hosts: proxy:app1:app2
+  become: true
+  roles:
+    - conntrack
+
+- name: Nginx on proxy
+  hosts: proxy
+  become: true
+  roles:
+    - proxy

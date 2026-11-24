@@ -1,0 +1,4 @@
+# Room for 5,000 proxied clients: about 10,000 tracked connections on proxy,
+# 5,000 on a gateway that holds every client (D-060, D-133). Debian's default
+# on these 1 GB VMs is 8192.
+guichet_conntrack_max: 65536

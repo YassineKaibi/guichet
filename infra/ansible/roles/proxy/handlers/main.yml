@@ -1,0 +1,17 @@
+# nginx -t first: a broken file fails the run and the running Nginx keeps the
+# old configuration. Reported as changed so that it notifies the reload.
+- name: Check and reload nginx
+  ansible.builtin.command: /usr/sbin/nginx -t
+  changed_when: true
+  notify: Reload nginx
+
+- name: Reload nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Restart nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: restarted
+    daemon_reload: true

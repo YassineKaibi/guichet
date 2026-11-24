@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Self-signed certificate of proxy (D-052, D-132). CA:FALSE with a key usage,
+# so that Python 3.13's strict verification accepts it as a trusted leaf.
+[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = v3
+
+[dn]
+CN = proxy
+
+[v3]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:proxy, IP:{{ guichet_addresses.proxy }}
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always

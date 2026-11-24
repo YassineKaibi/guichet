@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+# Nginx of proxy (D-008, D-133). Limits for 5,000 proxied WebSockets, each of
+# which holds two connections here (D-060).
+user www-data;
+worker_processes auto;
+worker_rlimit_nofile {{ guichet_nginx_nofile }};
+pid /run/nginx.pid;
+error_log /var/log/nginx/error.log;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+  worker_connections {{ guichet_nginx_worker_connections }};
+}
+
+http {
+  sendfile on;
+  tcp_nopush on;
+  types_hash_max_size 2048;
+  server_tokens off;
+  include /etc/nginx/mime.types;
+  default_type application/octet-stream;
+
+  include /etc/nginx/conf.d/guichet.conf;
+}

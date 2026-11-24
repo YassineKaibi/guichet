@@ -1,0 +1,20 @@
+# Connection tracking table large enough for the rush (D-133).
+
+# systemd-sysctl runs before nftables loads the module, so the key would not
+# exist yet at boot: load nf_conntrack first (systemd-modules-load runs before).
+- name: Load nf_conntrack at boot, before sysctl
+  ansible.builtin.copy:
+    content: "nf_conntrack\n"
+    dest: /etc/modules-load.d/60-guichet-conntrack.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set the size of the connection tracking table
+  ansible.builtin.copy:
+    content: "net.netfilter.nf_conntrack_max = {{ guichet_conntrack_max }}\n"
+    dest: /etc/sysctl.d/60-guichet-conntrack.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply conntrack sysctl

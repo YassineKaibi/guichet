@@ -10,3 +10,9 @@ ansible_ssh_common_args: >-
 
 # The team public key deployed for ops (D-050). Read on the shared PC.
 guichet_ssh_public_key_file: ~/.ssh/id_ed25519.pub
+
+# The simulator runs on the shared PC (D-065): its address on the libvirt
+# network is exempted from the Nginx limits and from Fail2ban (D-040, D-133).
+guichet_simulator_address: 10.20.0.1
+# Copy of the self-signed certificate of proxy, trusted by the simulator (D-132).
+guichet_proxy_cert_copy: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/guichet/proxy.crt"

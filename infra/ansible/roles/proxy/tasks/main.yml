@@ -1,0 +1,92 @@
+# Nginx on proxy (WP-08): certificate, reverse proxy, limits (D-132, D-133).
+
+- name: Install Nginx and OpenSSL
+  ansible.builtin.apt:
+    name: [nginx, openssl]
+    state: present
+
+- name: Create the certificate folder
+  ansible.builtin.file:
+    path: "{{ guichet_cert_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the certificate request settings
+  ansible.builtin.template:
+    src: proxy.cnf.j2
+    dest: "{{ guichet_cert_dir }}/proxy.cnf"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Made once; the key never leaves proxy (INV-11).
+- name: Make the self-signed certificate
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -config {{ guichet_cert_dir }}/proxy.cnf
+      -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes
+      -keyout {{ guichet_cert_key }} -out {{ guichet_cert }} -days {{ guichet_cert_days }}
+    creates: "{{ guichet_cert_key }}"
+  notify: Check and reload nginx
+
+- name: Keep the key readable by root only
+  ansible.builtin.file:
+    path: "{{ guichet_cert_key }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Copy the certificate to the shared PC, for the simulator (D-132)
+  ansible.builtin.fetch:
+    src: "{{ guichet_cert }}"
+    dest: "{{ guichet_proxy_cert_copy }}"
+    flat: true
+
+- name: Create the drop-in folder of the Nginx unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Raise the descriptor limit of Nginx (D-060)
+  ansible.builtin.copy:
+    content: "[Service]\nLimitNOFILE={{ guichet_nginx_nofile }}\n"
+    dest: /etc/systemd/system/nginx.service.d/guichet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart nginx
+
+- name: Write nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Check and reload nginx
+
+- name: Write the guichet site
+  ansible.builtin.template:
+    src: guichet.conf.j2
+    dest: /etc/nginx/conf.d/guichet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Check and reload nginx
+
+- name: Remove the Debian default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Check and reload nginx
+
+- name: Start Nginx at boot
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started

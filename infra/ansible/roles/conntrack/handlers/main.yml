@@ -1,0 +1,3 @@
+- name: Apply conntrack sysctl
+  ansible.builtin.command: /usr/sbin/sysctl -p /etc/sysctl.d/60-guichet-conntrack.conf
+  changed_when: true
