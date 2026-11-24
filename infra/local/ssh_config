@@ -1,0 +1,27 @@
+# SSH to the local VMs (D-039, D-118): ssh -F infra/local/ssh_config <vm>
+# The six internal VMs are reached through proxy with ProxyJump.
+Host proxy
+  HostName 10.20.0.10
+Host app1
+  HostName 10.20.0.21
+Host app2
+  HostName 10.20.0.22
+Host broker
+  HostName 10.20.0.30
+Host worker1
+  HostName 10.20.0.41
+Host worker2
+  HostName 10.20.0.42
+Host base
+  HostName 10.20.0.50
+
+Host app1 app2 broker worker1 worker2 base
+  ProxyJump proxy
+
+Host *
+  User ops
+  Port 2222
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+  UserKnownHostsFile ~/.ssh/guichet_known_hosts
+  StrictHostKeyChecking accept-new

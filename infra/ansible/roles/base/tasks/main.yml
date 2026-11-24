@@ -1,0 +1,57 @@
+# Base system of every VM (WP-06): packages, names, SSH, firewall, clock.
+
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: [nftables, systemd-timesyncd]
+    state: present
+    # Always refreshed: on a fresh image the empty lists folder is newer than
+    # any cache_valid_time, so apt would skip the update and find no package.
+    update_cache: true
+
+- name: Write /etc/hosts with the 7 VMs (D-038)
+  ansible.builtin.template:
+    src: hosts.j2
+    dest: /etc/hosts
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy the team public key for ops, and only it (D-050)
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', guichet_ssh_public_key_file) }}\n"
+    dest: /home/ops/.ssh/authorized_keys
+    owner: ops
+    group: ops
+    mode: "0600"
+
+- name: Write the SSH policy (D-018, D-039, INV-8)
+  ansible.builtin.template:
+    src: sshd-guichet.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-guichet.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+- name: Write the base nftables rule set (D-027, D-063, D-119)
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: "0755"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Apply nftables
+
+- name: Load the rule set at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Keep the clock synchronized
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd
+    enabled: true
+    state: started

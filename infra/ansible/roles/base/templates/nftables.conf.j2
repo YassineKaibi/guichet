@@ -1,0 +1,31 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+# Base rule set of {{ inventory_hostname }} (D-027, D-063, D-119).
+# Only the table inet guichet is replaced, in one transaction. Other tables,
+# such as the one of Fail2ban (WP-08), are left alone: no "flush ruleset".
+table inet guichet
+delete table inet guichet
+
+table inet guichet {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+
+    # ICMP errors always, echo requests only from the subnet (D-063)
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+    ip saddr {{ guichet_subnet }} icmp type echo-request accept
+
+    # Flows of the D-027 matrix
+{% for rule in guichet_firewall[inventory_hostname] %}
+{% if rule.from == 'any' %}
+    tcp dport {{ rule.port }} accept
+{% else %}
+    ip saddr { {{ rule.from | map('extract', guichet_addresses) | join(', ') }} } tcp dport {{ rule.port }} accept comment "from {{ rule.from | join(' ') }}"
+{% endif %}
+{% endfor %}
+  }
+}

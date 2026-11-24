@@ -1,0 +1,10 @@
+- name: Reload ssh
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded
+
+# Not "systemctl reload nftables": on Debian it flushes the whole ruleset,
+# which would erase the Fail2ban table (WP-08). nft -f replaces only our table.
+- name: Apply nftables
+  ansible.builtin.command: /usr/sbin/nft -f /etc/nftables.conf
+  changed_when: true

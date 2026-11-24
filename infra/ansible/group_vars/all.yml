@@ -1,0 +1,36 @@
+# Facts shared by every environment (D-038, D-020): addresses and the flow matrix.
+
+guichet_subnet: 10.20.0.0/24
+
+guichet_addresses:
+  proxy: 10.20.0.10
+  app1: 10.20.0.21
+  app2: 10.20.0.22
+  broker: 10.20.0.30
+  worker1: 10.20.0.41
+  worker2: 10.20.0.42
+  base: 10.20.0.50
+
+# Inbound flows accepted by nftables, per VM (D-027, INV-7). "any" means from
+# anywhere, which is "outside" for proxy. Everything else inbound is dropped.
+guichet_firewall:
+  proxy:
+    - { port: 80, from: any }
+    - { port: 443, from: any }
+    - { port: 2222, from: any }
+  app1:
+    - { port: 8000, from: [proxy] }
+    - { port: 2222, from: [proxy] }
+  app2:
+    - { port: 8000, from: [proxy] }
+    - { port: 2222, from: [proxy] }
+  broker:
+    - { port: 5672, from: [app1, app2, worker1, worker2] }
+    - { port: 2222, from: [proxy] }
+  worker1:
+    - { port: 2222, from: [proxy] }
+  worker2:
+    - { port: 2222, from: [proxy] }
+  base:
+    - { port: 5432, from: [worker1, worker2, app1, app2] }
+    - { port: 2222, from: [proxy] }
