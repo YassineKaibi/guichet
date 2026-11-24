@@ -15,6 +15,7 @@ from guichet_common.messages import (
     QueuedReply,
     StatusQuery,
     StatusReply,
+    StockReply,
     parse_client_message,
     parse_gateway_message,
 )
@@ -26,6 +27,7 @@ EXAMPLE = re.compile(r"<!-- example: (\S+) -->\n```json\n(.*?)\n```", re.DOTALL)
 PARSERS: dict[str, Callable[[str], BaseModel]] = {
     "client": parse_client_message,
     "gateway": parse_gateway_message,
+    "http-stock": StockReply.model_validate_json,
     "amqp-purchase": PurchaseMessage.model_validate_json,
     "amqp-outcome": OutcomeMessage.model_validate_json,
 }
@@ -34,6 +36,7 @@ PARSERS: dict[str, Callable[[str], BaseModel]] = {
 MODELS_BY_SET: dict[str, set[type[BaseModel]]] = {
     "client": {PurchaseRequest, StatusQuery},
     "gateway": {QueuedReply, OutcomeReply, StatusReply, ErrorReply},
+    "http-stock": {StockReply},
     "amqp-purchase": {PurchaseMessage},
     "amqp-outcome": {OutcomeMessage},
 }
@@ -163,3 +166,24 @@ def test_amqp_purchase_body_holds_only_the_order_id() -> None:
         PurchaseMessage.model_validate_json(
             f'{{"type": "purchase", "order_id": "{ORDER_ID}"}}'
         )
+
+
+def test_stock_reply_roundtrips() -> None:
+    stock = StockReply(total=100, remaining=42)
+    assert stock.to_json() == '{"total":100,"remaining":42}'
+    assert StockReply.model_validate_json(stock.to_json()) == stock
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"total": 100}',
+        '{"total": 100, "remaining": -1}',
+        '{"total": -1, "remaining": 0}',
+        '{"total": 100, "remaining": 42, "extra": 1}',
+        '{"total": 100, "remaining": 4.5}',
+    ],
+)
+def test_stock_reply_refuses_what_the_contract_refuses(body: str) -> None:
+    with pytest.raises(ValidationError):
+        StockReply.model_validate_json(body)

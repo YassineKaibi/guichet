@@ -9,7 +9,7 @@ a missing or extra field, and an order id that is not a UUID.
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, TypeAdapter
 
 CONTENT_TYPE = "application/json"
 """``content_type`` of every AMQP message (D-054)."""
@@ -106,6 +106,16 @@ def parse_gateway_message(
 ) -> QueuedReply | OutcomeReply | StatusReply | ErrorReply:
     """Decode a WebSocket frame sent by a gateway. Raises ``ValidationError``."""
     return _gateway_message.validate_json(data)
+
+
+# HTTP, gateway to client.
+
+
+class StockReply(_Message):
+    """Body of ``GET /stock``: the stock last read by the gateway (D-100, D-101)."""
+
+    total: NonNegativeInt
+    remaining: NonNegativeInt
 
 
 # AMQP bodies, between gateway and worker. Properties are in docs/contract.md.
