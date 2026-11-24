@@ -26,10 +26,13 @@ map $http_upgrade $guichet_connection {
   "" "";
 }
 
+# max_fails=0 (D-137): a gateway that failed once is otherwise skipped until its
+# first request after fail_timeout ends, which for a WebSocket can be minutes.
+# A stopped gateway refuses at once, and Nginx moves on to the other one.
 upstream gateways {
   least_conn;  # D-059
-  server {{ guichet_addresses.app1 }}:8000;
-  server {{ guichet_addresses.app2 }}:8000;
+  server {{ guichet_addresses.app1 }}:8000 max_fails=0;
+  server {{ guichet_addresses.app2 }}:8000 max_fails=0;
   keepalive 16;
 }
 
