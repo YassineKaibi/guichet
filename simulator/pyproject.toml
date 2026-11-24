@@ -9,6 +9,10 @@ dependencies = [
     "websockets>=17.4",
 ]
 
+[project.scripts]
+# The run command of the simulator (D-109).
+guichet-simulator = "guichet_simulator.__main__:main"
+
 [tool.uv.sources]
 guichet-common = { workspace = true }
 
