@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# guichet SSH policy (D-018, D-039, INV-8). Same content as the cloud-init file.
+Port 2222
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers ops

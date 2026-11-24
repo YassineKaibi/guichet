@@ -1,0 +1,12 @@
+# Configure the 7 VMs. proxy comes first: it is the bastion of the others.
+- name: Base system on proxy
+  hosts: proxy
+  become: true
+  roles:
+    - base
+
+- name: Base system on the internal VMs
+  hosts: internal
+  become: true
+  roles:
+    - base
