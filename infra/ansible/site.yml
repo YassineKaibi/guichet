@@ -53,3 +53,9 @@
   become: true
   roles:
     - proxy
+
+- name: Fail2ban on proxy
+  hosts: proxy
+  become: true
+  roles:
+    - fail2ban

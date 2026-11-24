@@ -1,0 +1,30 @@
+# {{ ansible_managed }}
+# Jails of proxy (D-019, D-040, D-066, D-134).
+
+[DEFAULT]
+# The simulator's address, which is also the PC that runs Ansible (D-040).
+ignoreip = 127.0.0.1/8 ::1 {{ guichet_simulator_address }}
+# Bans live in Fail2ban's own table (inet f2b-table), which "nft -f
+# /etc/nftables.conf" leaves alone (D-119). Only the jail's ports are blocked.
+banaction = nftables[type=multiport]
+banaction_allports = nftables[type=allports]
+
+[sshd]
+enabled = true
+port = {{ guichet_f2b_ssh_port }}
+backend = systemd
+# aggressive also matches failed key logins (D-066).
+mode = aggressive
+maxretry = {{ guichet_f2b_ssh_maxretry }}
+findtime = {{ guichet_f2b_ssh_findtime }}
+bantime = {{ guichet_f2b_ssh_bantime }}
+bantime.increment = true
+
+[nginx-limit-req]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/error.log
+backend = auto
+maxretry = {{ guichet_f2b_http_maxretry }}
+findtime = {{ guichet_f2b_http_findtime }}
+bantime = {{ guichet_f2b_http_bantime }}
