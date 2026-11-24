@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+# PostgreSQL on base (D-064, D-126).
+listen_addresses = 'localhost,{{ guichet_addresses.base }}'
+password_encryption = 'scram-sha-256'

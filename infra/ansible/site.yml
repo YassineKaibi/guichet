@@ -16,3 +16,9 @@
   become: true
   roles:
     - broker
+
+- name: PostgreSQL on base
+  hosts: base
+  become: true
+  roles:
+    - database

@@ -1,0 +1,14 @@
+-- {{ ansible_managed }}
+-- Grants of the two application roles (D-027, D-123, INV-9). Idempotent.
+\set ON_ERROR_STOP on
+REVOKE ALL ON DATABASE {{ guichet_database }} FROM PUBLIC;
+GRANT CONNECT ON DATABASE {{ guichet_database }} TO guichet_worker, guichet_gateway;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO guichet_worker, guichet_gateway;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM guichet_worker, guichet_gateway;
+-- The worker runs only its transaction: read the order, decrement, insert.
+GRANT SELECT, INSERT ON orders TO guichet_worker;
+GRANT SELECT, UPDATE ON stock TO guichet_worker;
+-- The gateways only read (INV-9), and every session starts read-only.
+GRANT SELECT ON orders, stock TO guichet_gateway;
+ALTER ROLE guichet_gateway SET default_transaction_read_only = on;
