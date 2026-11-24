@@ -1,0 +1,11 @@
+version: 2
+ethernets:
+  lan:
+    match:
+      macaddress: "@MAC@"
+    addresses: ["@ADDRESS@/24"]
+    routes:
+      - to: default
+        via: 10.20.0.1
+    nameservers:
+      addresses: [10.20.0.1]

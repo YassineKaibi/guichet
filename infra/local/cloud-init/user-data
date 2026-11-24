@@ -1,0 +1,30 @@
+#cloud-config
+# First boot of a guichet VM (D-117). infra/local/vms.sh replaces the
+# @...@ placeholders. Ansible writes the same sshd file afterwards and keeps it.
+hostname: "@NAME@"
+manage_etc_hosts: false
+disable_root: true
+ssh_pwauth: false
+users:
+  - name: ops
+    gecos: guichet administration
+    shell: /bin/bash
+    groups: [sudo]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "@PUBKEY@"
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-guichet.conf
+    owner: root:root
+    permissions: "0644"
+    content: |
+      # guichet SSH policy (D-018, D-039, INV-8)
+      Port 2222
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers ops
+runcmd:
+  - [systemctl, restart, ssh]

@@ -1,0 +1,2 @@
+instance-id: "guichet-@NAME@"
+local-hostname: "@NAME@"

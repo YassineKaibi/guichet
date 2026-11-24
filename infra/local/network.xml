@@ -1,0 +1,9 @@
+<!-- libvirt network of the 7 local VMs (D-038, D-116). NAT to the Internet
+     through the host, which is 10.20.0.1. No DHCP: addresses are static,
+     set by cloud-init. dnsmasq on 10.20.0.1 still answers DNS. -->
+<network>
+  <name>guichet</name>
+  <forward mode='nat'/>
+  <bridge name='virbr-guichet' stp='on' delay='0'/>
+  <ip address='10.20.0.1' netmask='255.255.255.0'/>
+</network>
