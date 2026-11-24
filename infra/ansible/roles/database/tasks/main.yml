@@ -1,0 +1,192 @@
+# PostgreSQL 17 on base (WP-07): the database, the read-write role of the
+# workers and the read-only role of the gateways (D-027, D-064, D-123, D-126).
+
+- name: Install PostgreSQL from Debian (D-043)
+  ansible.builtin.apt:
+    name: postgresql
+    state: present
+
+- name: Listen on localhost and the subnet address (D-064)
+  ansible.builtin.template:
+    src: guichet.conf.j2
+    dest: /etc/postgresql/17/main/conf.d/guichet.conf
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Restart postgresql
+
+- name: Write the access rules (D-064, D-126)
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: /etc/postgresql/17/main/pg_hba.conf
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Reload postgresql
+
+- name: Start PostgreSQL at boot
+  ansible.builtin.systemd_service:
+    name: postgresql@17-main
+    enabled: true
+    state: started
+
+- name: Apply the configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the folder of the SQL files
+  ansible.builtin.file:
+    path: /opt/guichet/sql
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy schema.sql and reset.sql from guichet_common (D-011, D-068)
+  ansible.builtin.copy:
+    src: "{{ guichet_repo_root }}/common/src/guichet_common/{{ item }}"
+    dest: /opt/guichet/sql/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [schema.sql, reset.sql]
+  register: guichet_sql_files
+
+- name: Write the grants
+  ansible.builtin.template:
+    src: grants.sql.j2
+    dest: /opt/guichet/sql/grants.sql
+    owner: root
+    group: root
+    mode: "0644"
+  register: guichet_grants_file
+
+- name: Copy the verifier script (D-126)
+  ansible.builtin.copy:
+    src: scram.py
+    dest: /opt/guichet/scram.py
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Look for the database
+  ansible.builtin.command:
+    cmd: psql -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ guichet_database }}'"
+    chdir: /tmp
+  become_user: postgres
+  register: guichet_db_exists
+  changed_when: false
+
+- name: Create the database, owned by postgres
+  ansible.builtin.command:
+    cmd: createdb {{ guichet_database }}
+    chdir: /tmp
+  become_user: postgres
+  when: guichet_db_exists.stdout != "1"
+  register: guichet_db_created
+  changed_when: true
+
+- name: Create the missing roles
+  ansible.builtin.command:
+    cmd: >-
+      psql -v ON_ERROR_STOP=1 -c "DO $$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ item.name }}') THEN
+      CREATE ROLE {{ item.name }} LOGIN; RAISE NOTICE 'created'; END IF; END $$"
+    chdir: /tmp
+  become_user: postgres
+  loop: "{{ guichet_postgres_roles }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: guichet_roles_created
+  changed_when: "'created' in guichet_roles_created.stderr"
+
+- name: Read the stored verifiers
+  ansible.builtin.command:
+    cmd: psql -tAc "SELECT coalesce(rolpassword, '') FROM pg_authid WHERE rolname = '{{ item.name }}'"
+    chdir: /tmp
+  become_user: postgres
+  loop: "{{ guichet_postgres_roles }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: guichet_verifiers
+  changed_when: false
+  no_log: true
+
+- name: Compare each verifier with the vault password
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /opt/guichet/scram.py, check, "{{ item.stdout }}"]
+    stdin: "{{ item.item.password }}"
+  loop: "{{ guichet_verifiers.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  register: guichet_verifier_checks
+  failed_when: guichet_verifier_checks.rc not in [0, 1]
+  changed_when: false
+  no_log: true
+
+- name: Make a new verifier where the password differs
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /opt/guichet/scram.py, make]
+    stdin: "{{ item.item.item.password }}"
+  loop: "{{ guichet_verifier_checks.results }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  when: item.rc == 1
+  register: guichet_new_verifiers
+  changed_when: false
+  no_log: true
+
+- name: Set the new verifiers (the clear password never reaches PostgreSQL)
+  ansible.builtin.command:
+    cmd: psql -v ON_ERROR_STOP=1
+    stdin: "ALTER ROLE {{ item.item.item.item.name }} PASSWORD '{{ item.stdout }}';"
+    chdir: /tmp
+  become_user: postgres
+  loop: "{{ guichet_new_verifiers.results }}"
+  loop_control:
+    label: "{{ item.item.item.item.name }}"
+  when: item is not skipped
+  changed_when: true
+  no_log: true
+
+- name: Look for the stock table
+  ansible.builtin.command:
+    cmd: psql -d {{ guichet_database }} -tAc "SELECT to_regclass('public.stock') IS NOT NULL"
+    chdir: /tmp
+  become_user: postgres
+  register: guichet_schema_present
+  changed_when: false
+
+- name: Load the schema (D-011)
+  ansible.builtin.command:
+    cmd: psql -v ON_ERROR_STOP=1 -d {{ guichet_database }} -f /opt/guichet/sql/schema.sql
+    chdir: /tmp
+  become_user: postgres
+  when: guichet_schema_present.stdout != "t" or guichet_sql_files.results[0].changed
+  register: guichet_schema_loaded
+  changed_when: true
+
+- name: Count the stock rows
+  ansible.builtin.command:
+    cmd: psql -d {{ guichet_database }} -tAc "SELECT count(*) FROM stock"
+    chdir: /tmp
+  become_user: postgres
+  register: guichet_stock_rows
+  changed_when: false
+
+- name: Load the initial stock with reset.sql (D-068, D-126)
+  ansible.builtin.command:
+    cmd: psql -d {{ guichet_database }} -v stock={{ guichet_stock }} -f /opt/guichet/sql/reset.sql
+    chdir: /tmp
+  become_user: postgres
+  when: guichet_stock_rows.stdout == "0"
+  changed_when: true
+
+- name: Apply the grants (D-123)
+  ansible.builtin.command:
+    cmd: psql -d {{ guichet_database }} -f /opt/guichet/sql/grants.sql
+    chdir: /tmp
+  become_user: postgres
+  when: >-
+    guichet_grants_file.changed or guichet_db_created.changed or
+    guichet_roles_created.changed or guichet_schema_loaded.changed
+  changed_when: true

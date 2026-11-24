@@ -1,0 +1,41 @@
+# Reset a sale on the VMs (D-068, D-130). Run from the shared PC:
+#   cd infra/ansible && ansible-playbook reset.yml            (100 tickets)
+#   cd infra/ansible && ansible-playbook reset.yml -e stock=N
+# The queue is purged first, so no purchase left from the last run is decided
+# against the new stock.
+
+- name: Purge the purchase queue
+  hosts: broker
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Purge purchases
+      ansible.builtin.command: rabbitmqctl purge_queue purchases
+      changed_when: true
+
+- name: Reset the stock and empty the orders
+  hosts: base
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run reset.sql as postgres (the gateway role never writes, INV-9)
+      ansible.builtin.command:
+        cmd: psql -d {{ guichet_database }} -v stock={{ stock | default(guichet_stock) }} -f /opt/guichet/sql/reset.sql
+        chdir: /tmp
+      become_user: postgres
+      changed_when: true
+
+- name: Remove every Fail2ban ban
+  hosts: proxy
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for Fail2ban (installed by WP-08)
+      ansible.builtin.stat:
+        path: /usr/bin/fail2ban-client
+      register: guichet_fail2ban
+
+    - name: Unban every address
+      ansible.builtin.command: fail2ban-client unban --all
+      when: guichet_fail2ban.stat.exists
+      changed_when: true

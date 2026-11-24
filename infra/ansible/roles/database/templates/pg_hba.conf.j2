@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+# Who may connect to PostgreSQL on base (D-027, D-064, D-126). It repeats the
+# nftables matrix on purpose. A connection that matches no line is refused.
+# TYPE  DATABASE  USER  ADDRESS  METHOD
+
+# The local administrator, for Ansible and reset.yml (D-068)
+local   all  postgres  peer
+
+# Workers: the read-write role
+{% for vm in ['worker1', 'worker2'] %}
+host    {{ guichet_database }}  guichet_worker   {{ guichet_addresses[vm] }}/32  scram-sha-256
+{% endfor %}
+
+# Gateways: the read-only role (INV-9)
+{% for vm in ['app1', 'app2'] %}
+host    {{ guichet_database }}  guichet_gateway  {{ guichet_addresses[vm] }}/32  scram-sha-256
+{% endfor %}
+
+# The verifier, through an SSH tunnel to localhost on base: read-only (D-065)
+host    {{ guichet_database }}  guichet_gateway  127.0.0.1/32  scram-sha-256

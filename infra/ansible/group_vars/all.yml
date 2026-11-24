@@ -34,3 +34,36 @@ guichet_firewall:
   base:
     - { port: 5432, from: [worker1, worker2, app1, app2] }
     - { port: 2222, from: [proxy] }
+
+# Services (WP-07, D-123). Passwords come from the vault of each environment.
+guichet_repo_root: "{{ playbook_dir }}/../.."
+guichet_dist_dir: "{{ guichet_repo_root }}/dist"
+guichet_stock: 100
+
+guichet_rabbitmq_accounts:
+  - name: admin
+    password: "{{ vault_rabbitmq_admin_password }}"
+    tags: administrator
+    permissions: { configure: ".*", write: ".*", read: ".*" }
+  - name: gateway
+    password: "{{ vault_rabbitmq_gateway_password }}"
+    tags: ""
+    permissions: { configure: '^(purchases|replies\..+)$', write: '^amq\.default$', read: '^replies\..+$' }
+  - name: worker
+    password: "{{ vault_rabbitmq_worker_password }}"
+    tags: ""
+    permissions: { configure: '^purchases$', write: '^amq\.default$', read: '^purchases$' }
+
+guichet_database: guichet
+guichet_postgres_roles:
+  - name: guichet_worker
+    password: "{{ vault_postgres_worker_password }}"
+  - name: guichet_gateway
+    password: "{{ vault_postgres_gateway_password }}"
+
+guichet_amqp_url:
+  gateway: "amqp://gateway:{{ vault_rabbitmq_gateway_password }}@{{ guichet_addresses.broker }}:5672/"
+  worker: "amqp://worker:{{ vault_rabbitmq_worker_password }}@{{ guichet_addresses.broker }}:5672/"
+guichet_database_url:
+  gateway: "postgresql://guichet_gateway:{{ vault_postgres_gateway_password }}@{{ guichet_addresses.base }}:5432/{{ guichet_database }}"
+  worker: "postgresql://guichet_worker:{{ vault_postgres_worker_password }}@{{ guichet_addresses.base }}:5432/{{ guichet_database }}"

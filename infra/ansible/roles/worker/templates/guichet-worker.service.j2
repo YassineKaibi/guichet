@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+# The worker of {{ inventory_hostname }}: active or standby, as the broker
+# decides (INV-4). No transaction delay here: only a drop-in sets it, during
+# the zombie scenario (D-069).
+[Unit]
+Description=guichet worker (asyncio consumer of the purchase queue)
+Wants=network-online.target
+After=network-online.target
+# Keep restarting after a cold boot until the broker and the database answer (D-129).
+StartLimitIntervalSec=0
+
+[Service]
+User=guichet-worker
+Group=guichet-worker
+EnvironmentFile=/etc/guichet/worker.env
+ExecStart=/opt/guichet/venv/bin/guichet-worker
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

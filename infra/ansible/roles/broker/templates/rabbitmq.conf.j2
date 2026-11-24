@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+# RabbitMQ on broker (D-016, D-038, D-125).
+
+# AMQP on the subnet address only. nftables lets in app1, app2, worker1 and
+# worker2 (D-027).
+listeners.tcp.1 = {{ guichet_addresses.broker }}:5672
+
+# Heartbeat timeout proposed to clients, in seconds (D-016).
+heartbeat = 10
+
+# The management interface listens on the loopback address only. It is
+# reached through an SSH tunnel (D-038): ssh -L 15672:127.0.0.1:15672 broker
+management.tcp.ip = 127.0.0.1
+management.tcp.port = 15672
