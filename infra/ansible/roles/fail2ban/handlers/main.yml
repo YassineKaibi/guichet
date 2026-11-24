@@ -1,0 +1,5 @@
+# Fail2ban keeps its bans in its database and puts them back on start.
+- name: Restart fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: restarted

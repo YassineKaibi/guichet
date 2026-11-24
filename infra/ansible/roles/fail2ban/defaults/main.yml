@@ -1,0 +1,8 @@
+# Fail2ban on proxy (D-040, D-134). Starting values; a change is a decision.
+guichet_f2b_ssh_port: 2222
+guichet_f2b_ssh_maxretry: 3
+guichet_f2b_ssh_findtime: 10m
+guichet_f2b_ssh_bantime: 1h
+guichet_f2b_http_maxretry: 10
+guichet_f2b_http_findtime: 1m
+guichet_f2b_http_bantime: 10m

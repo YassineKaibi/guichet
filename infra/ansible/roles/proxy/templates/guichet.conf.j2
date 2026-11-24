@@ -1,0 +1,92 @@
+# {{ ansible_managed }}
+# guichet behind Nginx (D-008, D-133): TLS, the two gateways, the limits of D-040.
+
+# Client, status and the gateway chosen, to show balancing and bans from the log.
+log_format guichet '$remote_addr [$time_iso8601] "$request" $status $body_bytes_sent '
+                   'upstream=$upstream_addr rt=$request_time';
+access_log /var/log/nginx/access.log guichet;
+
+# The simulator's address gets an empty key, which neither limit counts (D-040).
+geo $guichet_limited {
+  default 1;
+  {{ guichet_simulator_address }} 0;
+}
+map $guichet_limited $guichet_limit_key {
+  0 "";
+  1 $binary_remote_addr;
+}
+limit_req_zone $guichet_limit_key zone=guichet_req:10m rate={{ guichet_nginx_rate }};
+limit_conn_zone $guichet_limit_key zone=guichet_conn:10m;
+limit_req_status 429;
+limit_conn_status 429;
+
+# "upgrade" for a WebSocket handshake, empty otherwise (keeps upstream keepalive).
+map $http_upgrade $guichet_connection {
+  default upgrade;
+  "" "";
+}
+
+# max_fails=0 (D-137): a gateway that failed once is otherwise skipped until its
+# first request after fail_timeout ends, which for a WebSocket can be minutes.
+# A stopped gateway refuses at once, and Nginx moves on to the other one.
+upstream gateways {
+  least_conn;  # D-059
+  server {{ guichet_addresses.app1 }}:8000 max_fails=0;
+  server {{ guichet_addresses.app2 }}:8000 max_fails=0;
+  keepalive 16;
+}
+
+server {
+  listen 80 default_server;
+  server_name _;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl default_server;
+  server_name _;
+
+  ssl_certificate {{ guichet_cert }};
+  ssl_certificate_key {{ guichet_cert_key }};
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305;
+  ssl_prefer_server_ciphers off;
+  ssl_session_cache shared:guichet_tls:10m;
+  ssl_session_timeout 1d;
+  ssl_session_tickets off;
+
+  add_header Strict-Transport-Security "max-age=63072000" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options DENY always;
+  add_header Referrer-Policy no-referrer always;
+
+  # Every request counts, WebSocket handshakes included (D-040).
+  limit_req zone=guichet_req burst={{ guichet_nginx_burst }} nodelay;
+
+  proxy_http_version 1.1;
+  proxy_connect_timeout 5s;
+
+  # The stock page and the stock (D-067, D-100).
+  location / {
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+    proxy_pass http://gateways;
+  }
+
+  # The WebSocket of the contract (D-054). The gateway pings every 20 s (D-058).
+  location = /ws {
+    limit_conn guichet_conn {{ guichet_nginx_ws_connections }};
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $guichet_connection;
+    proxy_read_timeout {{ guichet_nginx_ws_timeout }};
+    proxy_send_timeout {{ guichet_nginx_ws_timeout }};
+    proxy_pass http://gateways;
+  }
+}
