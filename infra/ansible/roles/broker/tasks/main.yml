@@ -1,0 +1,143 @@
+# RabbitMQ on broker (WP-07): one account per role, guest removed (D-015,
+# D-123 to D-125). Only ansible.builtin modules (D-118): rabbitmqctl does the
+# work, and each step changes something only when rabbitmqctl shows a difference.
+
+- name: Install RabbitMQ from Debian (D-043, D-051)
+  ansible.builtin.apt:
+    name: rabbitmq-server
+    state: present
+
+- name: Write rabbitmq.conf
+  ansible.builtin.template:
+    src: rabbitmq.conf.j2
+    dest: /etc/rabbitmq/rabbitmq.conf
+    owner: root
+    group: rabbitmq
+    mode: "0640"
+  notify: Restart rabbitmq
+
+- name: Enable the management plugin (D-038)
+  ansible.builtin.copy:
+    content: "[rabbitmq_management].\n"
+    dest: /etc/rabbitmq/enabled_plugins
+    owner: rabbitmq
+    group: rabbitmq
+    mode: "0644"
+  notify: Restart rabbitmq
+
+- name: Start RabbitMQ at boot
+  ansible.builtin.systemd_service:
+    name: rabbitmq-server
+    enabled: true
+    state: started
+
+- name: Apply the configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the node is up
+  ansible.builtin.command: rabbitmqctl await_startup
+  changed_when: false
+
+- name: Create the folder of the guichet tools
+  ansible.builtin.file:
+    path: /opt/guichet
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the password check script
+  ansible.builtin.copy:
+    src: rabbitmq_password.py
+    dest: /opt/guichet/rabbitmq_password.py
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the accounts, tags and permissions
+  ansible.builtin.command: rabbitmqctl --quiet export_definitions -
+  register: guichet_rabbitmq_export
+  changed_when: false
+  no_log: true
+
+- name: Keep what the next steps compare
+  ansible.builtin.set_fact:
+    guichet_rabbitmq_users: "{{ (guichet_rabbitmq_export.stdout | from_json).users }}"
+    guichet_rabbitmq_permissions: "{{ (guichet_rabbitmq_export.stdout | from_json).permissions | selectattr('vhost', 'equalto', '/') | list }}"
+  no_log: true
+
+- name: Delete the default guest account
+  ansible.builtin.command: rabbitmqctl delete_user guest
+  when: "'guest' in (guichet_rabbitmq_users | map(attribute='name'))"
+  changed_when: true
+
+- name: Create the missing accounts (password on standard input)
+  ansible.builtin.command:
+    cmd: rabbitmqctl add_user {{ item.name }}
+    stdin: "{{ item.password }}"
+  loop: "{{ guichet_rabbitmq_accounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (guichet_rabbitmq_users | map(attribute='name'))
+  register: guichet_rabbitmq_added
+  changed_when: true
+  no_log: true
+
+- name: Compare each stored password with the vault
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - /opt/guichet/rabbitmq_password.py
+      - "{{ guichet_rabbitmq_users | selectattr('name', 'equalto', item.name) | map(attribute='password_hash') | first | default('') }}"
+    stdin: "{{ item.password }}"
+  loop: "{{ guichet_rabbitmq_accounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: guichet_rabbitmq_checks
+  failed_when: guichet_rabbitmq_checks.rc not in [0, 1]
+  changed_when: false
+  no_log: true
+
+- name: Set the passwords that differ from the vault (on standard input)
+  ansible.builtin.command:
+    cmd: rabbitmqctl change_password {{ item.item.name }}
+    stdin: "{{ item.item.password }}"
+  loop: "{{ guichet_rabbitmq_checks.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.rc != 0 and item.item.name in (guichet_rabbitmq_users | map(attribute='name'))
+  changed_when: true
+  no_log: true
+
+- name: Set the tags of each account
+  ansible.builtin.command: rabbitmqctl set_user_tags {{ item.name }} {{ item.tags }}
+  loop: "{{ guichet_rabbitmq_accounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    current: "{{ guichet_rabbitmq_users | selectattr('name', 'equalto', item.name) | map(attribute='tags') | first | default([]) }}"
+  when: (current | sort | join(' ')) != item.tags
+  changed_when: true
+
+- name: Set the permissions of each account (D-124)
+  ansible.builtin.command:
+    argv:
+      - rabbitmqctl
+      - set_permissions
+      - -p
+      - /
+      - "{{ item.name }}"
+      - "{{ item.permissions.configure }}"
+      - "{{ item.permissions.write }}"
+      - "{{ item.permissions.read }}"
+  loop: "{{ guichet_rabbitmq_accounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    current: "{{ guichet_rabbitmq_permissions | selectattr('user', 'equalto', item.name) | list }}"
+  when: >-
+    current | length == 0 or
+    current[0].configure != item.permissions.configure or
+    current[0].write != item.permissions.write or
+    current[0].read != item.permissions.read
+  changed_when: true

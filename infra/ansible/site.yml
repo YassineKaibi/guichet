@@ -10,3 +10,9 @@
   become: true
   roles:
     - base
+
+- name: RabbitMQ on broker
+  hosts: broker
+  become: true
+  roles:
+    - broker
