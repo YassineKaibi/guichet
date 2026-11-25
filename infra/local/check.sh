@@ -3,6 +3,11 @@
 #
 #   infra/local/check.sh
 #
+# On Azure (WP-10, D-147), infra/azure/azure.sh check runs it with
+# GUICHET_SSH_CONFIG=infra/azure/ssh_config and GUICHET_PROXY_ADDRESS set to
+# the public name: from outside only proxy has an address to scan, and
+# proxy's SSH policy is read with sshd -T (Fail2ban does not exempt the PC).
+#
 # 1. On each VM: key login as ops through proxy accepted, root refused,
 #    password refused (the server offers only publickey).
 # 2. Port scan from the host (nmap) and from each VM (bash /dev/tcp, so no
@@ -13,7 +18,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SSH=(ssh -F "$HERE/ssh_config" -o BatchMode=yes -o ConnectTimeout=10)
+SSH=(ssh -F "${GUICHET_SSH_CONFIG:-$HERE/ssh_config}" -o BatchMode=yes -o ConnectTimeout=10)
 PORTS=(22 80 443 2222 5432 5672 8000 15672)
 NAMES=(proxy app1 app2 broker worker1 worker2 base)
 declare -A ADDR=(
@@ -51,6 +56,18 @@ echo "SSH policy"
 for vm in "${NAMES[@]}"; do
   key=refused root=accepted password=accepted
   "${SSH[@]}" "$vm" true 2>/dev/null && key=accepted
+  # On Azure the PC is not exempted from Fail2ban on proxy (D-151): refused
+  # logins would ban it. proxy's policy is read from sshd itself instead.
+  if [[ "$vm" == proxy && -n "${GUICHET_PROXY_ADDRESS:-}" ]]; then
+    eff="$("${SSH[@]}" proxy 'sudo sshd -T' 2>/dev/null)"
+    grep -qx 'permitrootlogin no' <<<"$eff" && root=refused
+    grep -qx 'passwordauthentication no' <<<"$eff" \
+      && grep -qx 'kbdinteractiveauthentication no' <<<"$eff" && password=refused
+    status=ok
+    [[ "$key/$root/$password" == accepted/refused/refused ]] || { status=FAILED; failures=$((failures + 1)); }
+    printf '  %-8s key login as ops: %-8s root: %-8s password: %-8s %s (sshd -T)\n' "$vm" "$key" "$root" "$password" "$status"
+    continue
+  fi
   if ! out="$("${SSH[@]}" -o User=root "$vm" true 2>&1)" \
     && [[ "$out" == *"Permission denied (publickey)"* ]]; then
     root=refused
@@ -65,11 +82,20 @@ for vm in "${NAMES[@]}"; do
   printf '  %-8s key login as ops: %-8s root: %-8s password: %-8s %s\n' "$vm" "$key" "$root" "$password" "$status"
 done
 
+# Outside targets: the 7 addresses locally, only proxy's public one on Azure.
+OUTSIDE=("${NAMES[@]}")
+declare -A OUT_ADDR=()
+for vm in "${NAMES[@]}"; do OUT_ADDR[$vm]="${ADDR[$vm]}"; done
+if [[ -n "${GUICHET_PROXY_ADDRESS:-}" ]]; then
+  OUTSIDE=(proxy)
+  OUT_ADDR=([proxy]="$(getent ahostsv4 "$GUICHET_PROXY_ADDRESS" | awk 'NR == 1 {print $1}')")
+fi
+
 echo "Port scan from the host (outside), ports ${PORTS[*]}"
 ports_csv="$(IFS=,; echo "${PORTS[*]}")"
-scan="$(nmap -Pn -n --max-retries 1 --host-timeout 60s -p "$ports_csv" -oG - "${ADDR[@]}" 2>/dev/null)"
-for vm in "${NAMES[@]}"; do
-  line="$(grep "Host: ${ADDR[$vm]} " <<<"$scan" | grep Ports:)"
+scan="$(nmap -Pn -n --max-retries 1 --host-timeout 60s -p "$ports_csv" -oG - "${OUT_ADDR[@]}" 2>/dev/null)"
+for vm in "${OUTSIDE[@]}"; do
+  line="$(grep "Host: ${OUT_ADDR[$vm]} " <<<"$scan" | grep Ports:)"
   reachable="$(grep -oE '[0-9]+/(open|closed)/' <<<"$line" | cut -d/ -f1 | sort -n | xargs)"
   report host "$vm" "$reachable"
 done

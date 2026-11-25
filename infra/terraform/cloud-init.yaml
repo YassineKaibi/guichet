@@ -1,0 +1,21 @@
+#cloud-config
+# First boot of a guichet VM on Azure (D-117, D-143). Azure creates ops, the
+# admin account of the VM, with the team key and sudo without password.
+# Ansible writes the same sshd file afterwards and keeps it.
+manage_etc_hosts: false
+disable_root: true
+ssh_pwauth: false
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-guichet.conf
+    owner: root:root
+    permissions: "0644"
+    content: |
+      # guichet SSH policy (D-018, D-039, INV-8)
+      Port 2222
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers ops
+runcmd:
+  - [systemctl, restart, ssh]

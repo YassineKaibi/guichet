@@ -1,0 +1,30 @@
+# Connection to the Azure VMs (D-039, D-050, D-145). Same account, port and
+# key as locally; a known hosts file of its own, since the addresses are the
+# same as the local VMs' and the host keys are not.
+ansible_user: ops
+ansible_port: 2222
+ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+guichet_known_hosts: ~/.ssh/guichet_azure_known_hosts
+ansible_ssh_common_args: >-
+  -o IdentitiesOnly=yes
+  -o UserKnownHostsFile={{ guichet_known_hosts }}
+  -o StrictHostKeyChecking=accept-new
+
+guichet_ssh_public_key_file: ~/.ssh/id_ed25519.pub
+
+# Exempted address (D-040, D-065, D-151). The shared PC's public address
+# changes from one connection to the next (carrier NAT), so it cannot be
+# exempted: by default only proxy itself is. From a network with a fixed
+# address, set GUICHET_SIMULATOR_ADDRESS to it before azure.sh configure.
+guichet_simulator_address: "{{ lookup('ansible.builtin.env', 'GUICHET_SIMULATOR_ADDRESS') | default('127.0.0.1', true) }}"
+# The self-signed certificate is only what Nginx starts with before the
+# Let's Encrypt one exists; its copy must not replace the local one (D-132).
+guichet_proxy_cert_copy: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/guichet/azure-proxy.crt"
+
+# Let's Encrypt (D-041, D-146, D-150). The staging trial was made on
+# 2026-11-25, then the real certificate. Rebuilds restore the saved
+# /etc/letsencrypt; -e guichet_letsencrypt_staging=true for a new trial.
+guichet_public_name: guichet-isimm.norwayeast.cloudapp.azure.com
+guichet_letsencrypt: true
+guichet_letsencrypt_staging: false
+guichet_letsencrypt_backup: "{{ lookup('ansible.builtin.env', 'HOME') }}/.config/guichet/letsencrypt.tar.gz"

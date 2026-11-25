@@ -1,0 +1,27 @@
+# The guichet site, with the certificate it serves (D-132, D-146). Also run by
+# the letsencrypt role once the Let's Encrypt certificate exists.
+
+- name: Look for the Let's Encrypt certificate
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ guichet_letsencrypt_name }}/fullchain.pem"
+  register: guichet_le_cert
+  when: guichet_letsencrypt | bool
+
+# The self-signed certificate until the Let's Encrypt one exists: Nginx must
+# serve port 80 for the http-01 challenge before there is any certificate.
+- name: Choose the certificate
+  ansible.builtin.set_fact:
+    guichet_tls_cert: "{{ le_dir ~ '/fullchain.pem' if le_found else guichet_cert }}"
+    guichet_tls_key: "{{ le_dir ~ '/privkey.pem' if le_found else guichet_cert_key }}"
+  vars:
+    le_dir: "/etc/letsencrypt/live/{{ guichet_letsencrypt_name }}"
+    le_found: "{{ guichet_letsencrypt | bool and guichet_le_cert.stat.exists }}"
+
+- name: Write the guichet site
+  ansible.builtin.template:
+    src: guichet.conf.j2
+    dest: /etc/nginx/conf.d/guichet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Check and reload nginx
