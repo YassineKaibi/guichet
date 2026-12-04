@@ -1,0 +1,44 @@
+# Let's Encrypt certificate of proxy on Azure (D-041, D-146): certbot with the
+# http-01 challenge on port 80, staging first, a saved /etc/letsencrypt
+# restored before any new request (R-13).
+
+- name: Install certbot
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+
+- name: Look for the certificate on proxy
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ guichet_letsencrypt_name }}/fullchain.pem"
+  register: guichet_le_present
+
+- name: Look for a saved /etc/letsencrypt on the shared PC
+  ansible.builtin.stat:
+    path: "{{ guichet_letsencrypt_backup }}"
+  delegate_to: localhost
+  become: false
+  register: guichet_le_backup
+
+# Saved by infra/azure/azure.sh down before terraform destroy.
+- name: Restore /etc/letsencrypt
+  ansible.builtin.unarchive:
+    src: "{{ guichet_letsencrypt_backup }}"
+    dest: /etc
+    owner: root
+    group: root
+  when: not guichet_le_present.stat.exists and guichet_le_backup.stat.exists
+
+# No e-mail address is given to Let's Encrypt. Made only when missing.
+- name: Request the certificate
+  ansible.builtin.command:
+    cmd: >-
+      certbot certonly --non-interactive --agree-tos --register-unsafely-without-email
+      --webroot --webroot-path {{ guichet_acme_webroot }}
+      --cert-name {{ guichet_letsencrypt_name }} --domain {{ guichet_public_name }}
+      {{ '--staging' if guichet_letsencrypt_staging | bool else '' }}
+    creates: "/etc/letsencrypt/live/{{ guichet_letsencrypt_name }}/fullchain.pem"
+
+- name: Serve the certificate
+  ansible.builtin.include_role:
+    name: proxy
+    tasks_from: site.yml

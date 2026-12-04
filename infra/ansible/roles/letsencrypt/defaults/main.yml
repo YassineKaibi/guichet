@@ -1,0 +1,6 @@
+# The same values as in the proxy role, which also serves the challenge and
+# the certificate (D-146). guichet_public_name and the backup path come from
+# the Azure inventory.
+guichet_letsencrypt_staging: true
+guichet_letsencrypt_name: "guichet-{{ 'staging' if guichet_letsencrypt_staging | bool else 'production' }}"
+guichet_acme_webroot: /var/www/acme

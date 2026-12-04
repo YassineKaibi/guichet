@@ -1,0 +1,27 @@
+# SSH to the Azure VMs (D-039, D-145): ssh -F infra/azure/ssh_config <vm>
+# proxy on its public name, the six internal VMs through it with ProxyJump.
+Host proxy
+  HostName guichet-isimm.norwayeast.cloudapp.azure.com
+Host app1
+  HostName 10.20.0.21
+Host app2
+  HostName 10.20.0.22
+Host broker
+  HostName 10.20.0.30
+Host worker1
+  HostName 10.20.0.41
+Host worker2
+  HostName 10.20.0.42
+Host base
+  HostName 10.20.0.50
+
+Host app1 app2 broker worker1 worker2 base
+  ProxyJump proxy
+
+Host *
+  User ops
+  Port 2222
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+  UserKnownHostsFile ~/.ssh/guichet_azure_known_hosts
+  StrictHostKeyChecking accept-new

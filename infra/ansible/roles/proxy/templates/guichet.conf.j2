@@ -39,15 +39,24 @@ upstream gateways {
 server {
   listen 80 default_server;
   server_name _;
-  return 301 https://$host$request_uri;
+
+  # The http-01 challenge of Let's Encrypt (D-146), answered before the redirect.
+  location ^~ /.well-known/acme-challenge/ {
+    root {{ guichet_acme_webroot }};
+    default_type text/plain;
+  }
+
+  location / {
+    return 301 https://$host$request_uri;
+  }
 }
 
 server {
   listen 443 ssl default_server;
   server_name _;
 
-  ssl_certificate {{ guichet_cert }};
-  ssl_certificate_key {{ guichet_cert_key }};
+  ssl_certificate {{ guichet_tls_cert }};
+  ssl_certificate_key {{ guichet_tls_key }};
   ssl_protocols TLSv1.2 TLSv1.3;
   ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305;
   ssl_prefer_server_ciphers off;

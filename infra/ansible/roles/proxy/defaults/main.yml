@@ -11,3 +11,9 @@ guichet_cert_dir: /etc/ssl/guichet
 guichet_cert: "{{ guichet_cert_dir }}/proxy.crt"
 guichet_cert_key: /etc/ssl/private/guichet-proxy.key
 guichet_cert_days: 365
+
+# Let's Encrypt, on Azure only (D-041, D-146). The local inventory leaves it off.
+guichet_letsencrypt: false
+guichet_letsencrypt_staging: true
+guichet_letsencrypt_name: "guichet-{{ 'staging' if guichet_letsencrypt_staging | bool else 'production' }}"
+guichet_acme_webroot: /var/www/acme

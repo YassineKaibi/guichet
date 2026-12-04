@@ -1,0 +1,5 @@
+# Terraform state stays on the shared PC, never in Git (D-144, INV-11).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

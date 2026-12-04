@@ -54,6 +54,13 @@
   roles:
     - proxy
 
+- name: Let's Encrypt certificate on proxy, on Azure only (D-146)
+  hosts: proxy
+  become: true
+  roles:
+    - role: letsencrypt
+      when: guichet_letsencrypt | default(false) | bool
+
 - name: Fail2ban on proxy
   hosts: proxy
   become: true

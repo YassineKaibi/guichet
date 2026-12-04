@@ -70,14 +70,16 @@
     mode: "0644"
   notify: Check and reload nginx
 
-- name: Write the guichet site
-  ansible.builtin.template:
-    src: guichet.conf.j2
-    dest: /etc/nginx/conf.d/guichet.conf
+- name: Create the folder of the Let's Encrypt challenge (D-146)
+  ansible.builtin.file:
+    path: "{{ guichet_acme_webroot }}"
+    state: directory
     owner: root
     group: root
-    mode: "0644"
-  notify: Check and reload nginx
+    mode: "0755"
+
+- name: Write the guichet site
+  ansible.builtin.include_tasks: site.yml
 
 - name: Remove the Debian default site
   ansible.builtin.file:
